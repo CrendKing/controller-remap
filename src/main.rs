@@ -57,11 +57,13 @@ impl Context {
         self.left_stick_coord.reset();
         self.right_stick_coord.reset();
 
-        let mut enigo_guard = self.enigo.lock().await;
+        let mut enigo = self.enigo.lock().await;
 
-        for held_key in enigo_guard.held().0 {
-            enigo_guard.key(held_key, Direction::Release)?;
+        for held_key in enigo.held().0 {
+            enigo.key(held_key, Direction::Release)?;
         }
+
+        *self.repeat_key_abort_handle.lock().await = None;
 
         Ok(())
     }
@@ -85,33 +87,33 @@ async fn press_input(input_name: &str, is_press_down: bool) -> anyhow::Result<()
         match remap {
             Remap::Seq(seq) => {
                 if is_press_down {
-                    let mut enigo_guard = get_context().enigo.lock().await;
+                    let mut enigo = get_context().enigo.lock().await;
 
                     for key in seq {
-                        enigo_guard.key(*key, Direction::Press)?;
+                        enigo.key(*key, Direction::Press)?;
                     }
                     for key in seq.iter().rev() {
-                        enigo_guard.key(*key, Direction::Release)?;
+                        enigo.key(*key, Direction::Release)?;
                     }
                 }
             }
             Remap::Sync(seq) => {
-                let mut enigo_guard = get_context().enigo.lock().await;
+                let mut enigo = get_context().enigo.lock().await;
 
                 if is_press_down {
                     for key in seq {
-                        enigo_guard.key(*key, Direction::Press)?;
+                        enigo.key(*key, Direction::Press)?;
                     }
                 } else {
                     for key in seq.iter().rev() {
-                        enigo_guard.key(*key, Direction::Release)?;
+                        enigo.key(*key, Direction::Release)?;
                     }
                 }
             }
             Remap::Repeat(key) => {
-                let mut abort_handle_lock_guard = get_context().repeat_key_abort_handle.lock().await;
+                let mut abort_handle_lock = get_context().repeat_key_abort_handle.lock().await;
 
-                if let Some(handle) = &*abort_handle_lock_guard {
+                if let Some(handle) = &*abort_handle_lock {
                     handle.abort();
                 }
 
@@ -130,7 +132,7 @@ async fn press_input(input_name: &str, is_press_down: bool) -> anyhow::Result<()
                             tokio::time::sleep(get_context().config.key_repeat_sub_delay).await;
                         }
                     });
-                    *abort_handle_lock_guard = Some(repeat_task.abort_handle());
+                    *abort_handle_lock = Some(repeat_task.abort_handle());
                 }
             }
             Remap::Mouse(button) => {
@@ -273,7 +275,7 @@ async fn main() -> anyhow::Result<!> {
     loop {
         if let Some(Event { event, .. }) = gilrs.next_event_blocking(None) {
             match event {
-                EventType::Disconnected => get_context().reset().await?,
+                EventType::Connected | EventType::Disconnected => get_context().reset().await?,
                 EventType::ButtonPressed(button, ..) | EventType::ButtonReleased(button, ..) => {
                     let is_press = matches!(event, EventType::ButtonPressed(..));
                     if let Some(input_name) = get_button_input_name(button) {

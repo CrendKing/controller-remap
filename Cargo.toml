@@ -7,15 +7,14 @@ edition = '2024'
 
 [dependencies]
 anyhow = '*'
-duration-str = { version = '*', features = ['lowercase'] }
 enigo = { version = '*', default-features = false, features = ['serde', 'wayland'] }
 gilrs = { version = '*', default-features = false, features = ['serde', 'xinput'] }
+jiff = { version = '*', default-features = false, features = ['serde'] }
 serde = '*'
-serde-inline-default = '*'
 shlex = { version = '*', default-features = false }
 singleton-process = '*'
 tokio = { version = '*', features = ['macros', 'rt-multi-thread', 'sync', 'time'] }
-toml_edit = { version = '*', features = ['serde'] }
+toml = { version = '*', default-features = false, features = ['parse', 'serde'] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = '*', features = ['signal'] }
