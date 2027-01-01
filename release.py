@@ -4,7 +4,7 @@ from pathlib import Path
 
 if __name__ == '__main__':
     app_name = Path(__file__).parent.name
-    subprocess.run(['taskkill', '/F', '/IM', f'{app_name}.exe'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(['taskkill', '/F', '/IM', f'{app_name}.exe'], stderr=subprocess.DEVNULL)
 
     for build_type in ('debug', 'release'):
         target_dir = Path(__file__).with_name('target') / build_type

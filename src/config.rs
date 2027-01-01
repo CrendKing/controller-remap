@@ -42,27 +42,27 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn new() -> anyhow::Result<Self> {
+    pub fn new() -> eyre::Result<Self> {
         let config_path = std::env::current_exe()?.with_extension("toml");
         let config_str = std::fs::read_to_string(&config_path).unwrap_or_default();
-        let config_obj = toml::de::from_str::<Config>(&config_str).map_err(|error| anyhow::anyhow!("Unable to parse the config file: {error}"))?;
+        let config_obj = toml::de::from_str::<Config>(&config_str).map_err(|error| eyre::eyre!("Unable to parse the config file: {error}"))?;
 
         if config_obj.left_stick_dead_zone <= 0.0 || config_obj.right_stick_trigger_zone <= 0.0 || config_obj.right_stick_dead_zone <= 0.0 {
-            anyhow::bail!("Dead zone and trigger zone sizes must be positive");
+            eyre::bail!("Dead zone and trigger zone sizes must be positive");
         }
 
         if config_obj.right_stick_trigger_zone < config_obj.right_stick_dead_zone {
-            anyhow::bail!("Trigger zone must not be smaller than dead zone");
+            eyre::bail!("Trigger zone must not be smaller than dead zone");
         }
 
         if config_obj.mouse_initial_speed > config_obj.mouse_max_speed {
-            anyhow::bail!("Mouse initial speed must not be higher than the max speed");
+            eyre::bail!("Mouse initial speed must not be higher than the max speed");
         }
 
         if let Some(activator) = &config_obj.alternative_activator
             && config_obj.main.contains_key(activator)
         {
-            anyhow::bail!("Activator for alternative set is remapped");
+            eyre::bail!("Activator for alternative set is remapped");
         }
 
         Ok(config_obj)

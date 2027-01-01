@@ -6,8 +6,8 @@ version = '1.0.0'
 edition = '2024'
 
 [dependencies]
-anyhow = '*'
 enigo = { version = '*', default-features = false, features = ['serde', 'wayland'] }
+eyre = '*'
 gilrs = { version = '*', default-features = false, features = ['serde', 'xinput'] }
 jiff = { version = '*', default-features = false, features = ['serde'] }
 serde = '*'

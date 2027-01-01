@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use enigo::{Direction, Enigo, Keyboard as _, Mouse as _};
 use gilrs::{Axis, Event, EventType, Gilrs};
+use tokio::time::MissedTickBehavior;
 
 use crate::atomic_f32::AtomicF32;
 use crate::config::{Config, Remap};
@@ -32,27 +33,27 @@ impl Coordinate {
 }
 
 struct Context {
-    is_alternative_active: AtomicBool,
-    left_stick_coord: Coordinate,
-    right_stick_coord: Coordinate,
     config: Config,
     enigo: tokio::sync::Mutex<Enigo>,
+    is_alternative_active: AtomicBool,
+    left_stick_coord: Coordinate,
     repeat_key_abort_handle: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    right_stick_coord: Coordinate,
 }
 
 impl Context {
-    fn new() -> anyhow::Result<Self> {
+    fn new() -> eyre::Result<Self> {
         Ok(Self {
-            is_alternative_active: AtomicBool::new(false),
-            left_stick_coord: Coordinate::new(),
-            right_stick_coord: Coordinate::new(),
             config: Config::new()?,
             enigo: tokio::sync::Mutex::new(Enigo::new(&enigo::Settings::default())?),
+            is_alternative_active: AtomicBool::new(false),
+            left_stick_coord: Coordinate::new(),
             repeat_key_abort_handle: tokio::sync::Mutex::new(None),
+            right_stick_coord: Coordinate::new(),
         })
     }
 
-    async fn reset(&self) -> anyhow::Result<()> {
+    async fn reset(&self) -> eyre::Result<()> {
         self.is_alternative_active.store(false, Ordering::Relaxed);
         self.left_stick_coord.reset();
         self.right_stick_coord.reset();
@@ -75,7 +76,7 @@ fn get_context() -> &'static Context {
     CONTEXT.get_or_init(|| Context::new().unwrap())
 }
 
-async fn press_input(input_name: &str, is_press_down: bool) -> anyhow::Result<()> {
+async fn press_input(input_name: &str, is_press_down: bool) -> eyre::Result<()> {
     if let Some(activator) = &get_context().config.alternative_activator
         && input_name == activator.to_lowercase()
     {
@@ -127,9 +128,12 @@ async fn press_input(input_name: &str, is_press_down: bool) -> anyhow::Result<()
                         get_context().enigo.lock().await.key(*key, Direction::Click).unwrap();
                         tokio::time::sleep(get_context().config.key_repeat_initial_delay).await;
 
+                        let mut interval = tokio::time::interval(get_context().config.key_repeat_sub_delay);
+                        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
                         loop {
+                            interval.tick().await;
                             get_context().enigo.lock().await.key(*key, Direction::Click).unwrap();
-                            tokio::time::sleep(get_context().config.key_repeat_sub_delay).await;
                         }
                     });
                     *abort_handle_lock = Some(repeat_task.abort_handle());
@@ -156,12 +160,17 @@ async fn press_input(input_name: &str, is_press_down: bool) -> anyhow::Result<()
     Ok(())
 }
 
-async fn left_stick() -> anyhow::Result<!> {
+async fn left_stick() -> eyre::Result<!> {
+    let mut interval = tokio::time::interval(get_context().config.left_stick_poll_interval);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
     let mouse_acceleration = (get_context().config.mouse_max_speed - get_context().config.mouse_initial_speed) / get_context().config.mouse_ticks_to_reach_max_speed;
     let mut curr_mouse_speed = get_context().config.mouse_initial_speed;
     let dead_zone_sq = get_context().config.left_stick_dead_zone * get_context().config.left_stick_dead_zone;
 
     loop {
+        interval.tick().await;
+
         let x = get_context().left_stick_coord.x.load();
         let y = get_context().left_stick_coord.y.load();
 
@@ -186,16 +195,19 @@ async fn left_stick() -> anyhow::Result<!> {
         } else {
             get_context().config.mouse_initial_speed
         };
-
-        tokio::time::sleep(get_context().config.left_stick_poll_interval).await;
     }
 }
 
-async fn right_stick() -> anyhow::Result<!> {
+async fn right_stick() -> eyre::Result<!> {
+    let mut interval = tokio::time::interval(get_context().config.right_stick_poll_interval);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
     const TRIGGER_ANGLES: [f32; 4] = [1.0 * FRAC_PI_8, 3.0 * FRAC_PI_8, 5.0 * FRAC_PI_8, 7.0 * FRAC_PI_8];
     let mut pressed_input_name = None;
 
     loop {
+        interval.tick().await;
+
         let x = get_context().right_stick_coord.x.load();
         let y = get_context().right_stick_coord.y.load();
         let distance_to_origin = (x * x + y * y).sqrt();
@@ -223,8 +235,6 @@ async fn right_stick() -> anyhow::Result<!> {
                 press_input(input_name, true).await?;
             }
         }
-
-        tokio::time::sleep(get_context().config.right_stick_poll_interval).await;
     }
 }
 
@@ -251,13 +261,8 @@ fn get_button_input_name(button: gilrs::Button) -> Option<&'static str> {
     }
 }
 
-#[tokio::main(worker_threads = 1)]
-async fn main() -> anyhow::Result<!> {
+async fn run() -> eyre::Result<!> {
     std::mem::forget(singleton_process::SingletonProcess::try_new(None, true)?);
-
-    std::panic::set_hook(Box::new(|panic_info| {
-        println!("{panic_info}\n\nStack trace:\n{}", std::backtrace::Backtrace::force_capture());
-    }));
 
     // we don't care about the terminal state of the user command processes, and don't want them to become zombies
     // set SA_NOCLDWAIT to the SIGCHLD signal
@@ -295,6 +300,15 @@ async fn main() -> anyhow::Result<!> {
     }
 }
 
+#[tokio::main(worker_threads = 1)]
+async fn main() {
+    std::panic::set_hook(Box::new(|panic_info| {
+        eprintln!("{panic_info}\n\nStack trace:\n{}", std::backtrace::Backtrace::force_capture());
+    }));
+
+    eprintln!("{:?}", run().await.unwrap_err());
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -302,7 +316,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn basic() -> anyhow::Result<()> {
+    async fn basic() -> eyre::Result<()> {
         press_input("north", true).await?;
 
         tokio::task::spawn(left_stick());
